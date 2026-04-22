@@ -1,0 +1,63 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: hrsmartdb
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: hrsmartdb
+      POSTGRES_USER: hradmin
+      POSTGRES_PASSWORD: hrpassword
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hradmin -d hrsmartdb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build:
+      context: ./cv_system_analyzer
+      dockerfile: Dockerfile
+    container_name: hrsmartapp
+    restart: unless-stopped
+    ports:
+      - "8501:8501"
+      - "8502:8502"  # audio_receiver
+    env_file:
+      - .env
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: hrsmartdb
+      DB_USER: hradmin
+      DB_PASSWORD: hrpassword
+      EMOTION_ANALYZER_URL: http://emotion_analyzer:8000
+    depends_on:
+      db:
+        condition: service_healthy
+      emotion_analyzer:
+        condition: service_healthy
+
+  emotion_analyzer:
+    build:
+      context: ./emotion_analyzer
+      dockerfile: Dockerfile
+    container_name: emotion_analyzer
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./emotion_analyzer/modelo_bilstm_emociones.h5:/app/modelo_bilstm_emociones.h5:ro
+    environment:
+      MODEL_PATH: /app/modelo_bilstm_emociones.h5
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+volumes:
+  pgdata:
